@@ -1,0 +1,283 @@
+name: Build and release
+
+# Builds Zellij from the upstream source, packages it as .deb for amd64 and
+# arm64 (full and no-web variants), tests the packages on several Debian and
+# Ubuntu releases, publishes a GitHub release and refreshes the APT repository.
+#
+# Runs daily and only builds when upstream has a release we haven't packaged.
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Upstream version to build, e.g. 0.46.1 (empty: latest upstream release)"
+        required: false
+        default: ""
+      revision:
+        description: "Debian revision (bump to re-release the same upstream version)"
+        required: false
+        default: "1"
+      force:
+        description: "Rebuild and overwrite the release if it already exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: zellij-org/zellij
+  # Pinned build tools (same versions upstream uses where it pins them).
+  ZIG_VERSION: "0.17.0"
+  ZIG_SHA256: "1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026"
+  CARGO_ZIGBUILD_VERSION: "0.24.1"
+  CARGO_DEB_VERSION: "3.8.0"
+  PROTOC_VERSION: "23.4"
+  PROTOC_SHA256: "0502f286ac9ed860b629a7965a14527b1f2dd131e4283fa23c2d7f184672aa9a"
+
+jobs:
+  check:
+    name: Check upstream
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      revision: ${{ steps.resolve.outputs.revision }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      build: ${{ steps.resolve.outputs.build }}
+    steps:
+      - name: Resolve version and decide whether to build
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REVISION: ${{ inputs.revision }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION#v}"
+          if [ -z "$version" ]; then
+            version=$(gh api "repos/$UPSTREAM_REPO/releases/latest" --jq .tag_name)
+            version="${version#v}"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Not a release version: '$version'"; exit 1
+          fi
+          revision="${INPUT_REVISION:-1}"
+          if ! [[ "$revision" =~ ^[0-9]+$ ]]; then
+            echo "::error::Revision must be a number: '$revision'"; exit 1
+          fi
+          tag="v${version}-${revision}"
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && [ "$INPUT_FORCE" != "true" ]; then
+            echo "Release $tag already exists, nothing to do."
+            build=false
+          else
+            echo "Will build $tag."
+            build=true
+          fi
+          {
+            echo "version=$version"
+            echo "revision=$revision"
+            echo "tag=$tag"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.variant }} ${{ matrix.target }}
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu]
+        variant: [full, no-web]
+    steps:
+      - name: Check out packaging
+        uses: actions/checkout@v7
+
+      - name: Check out Zellij v${{ needs.check.outputs.version }}
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: v${{ needs.check.outputs.version }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Install protoc
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 5 -o "$RUNNER_TEMP/protoc.zip" \
+            "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-x86_64.zip"
+          echo "${PROTOC_SHA256}  $RUNNER_TEMP/protoc.zip" | sha256sum -c -
+          unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+
+      - name: Install Zig
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/zig.tar.xz" \
+            "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+          echo "${ZIG_SHA256}  $RUNNER_TEMP/zig.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zig"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+
+      - name: Install cargo-zigbuild
+        run: cargo install --locked "cargo-zigbuild@${CARGO_ZIGBUILD_VERSION}"
+
+      - name: Build
+        run: scripts/build-binary.sh upstream "${{ matrix.target }}" "${{ matrix.variant }}" out
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: bin-${{ matrix.variant }}-${{ matrix.target }}
+          path: out/zellij
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    name: Package
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out packaging
+        uses: actions/checkout@v7
+
+      - name: Check out Zellij v${{ needs.check.outputs.version }}
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: v${{ needs.check.outputs.version }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Download binaries
+        uses: actions/download-artifact@v8
+        with:
+          pattern: bin-*
+          path: bins
+
+      - name: Install tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends help2man
+          cargo install --locked "cargo-deb@${CARGO_DEB_VERSION}"
+
+      - name: Build packages
+        run: scripts/package.sh upstream bins dist "${{ needs.check.outputs.revision }}"
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: debs
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 30
+
+  test:
+    name: Test on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: [check, package]
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest,    arch: amd64, image: "debian:bookworm" }
+          - { runner: ubuntu-latest,    arch: amd64, image: "debian:trixie" }
+          - { runner: ubuntu-latest,    arch: amd64, image: "ubuntu:22.04" }
+          - { runner: ubuntu-latest,    arch: amd64, image: "ubuntu:24.04" }
+          - { runner: ubuntu-latest,    arch: amd64, image: "ubuntu:26.04" }
+          - { runner: ubuntu-24.04-arm, arch: arm64, image: "debian:bookworm" }
+          - { runner: ubuntu-24.04-arm, arch: arm64, image: "ubuntu:24.04" }
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          name: debs
+          path: debs
+
+      - name: Install and run zellij, then switch to zellij-no-web
+        env:
+          DEBIAN_FRONTEND: noninteractive
+          VERSION: ${{ needs.check.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -eux
+          apt-get update
+          apt-get install -y --no-install-recommends ./debs/zellij_*_"$ARCH".deb
+          test "$(zellij --version)" = "zellij $VERSION"
+          zellij setup --check
+          test -f /usr/share/bash-completion/completions/zellij
+          test -f /usr/share/man/man1/zellij.1.gz
+
+          apt-get install -y --no-install-recommends ./debs/zellij-no-web_*_"$ARCH".deb
+          test "$(dpkg-query -W -f='${db:Status-Status}' zellij 2>/dev/null || echo absent)" != installed
+          test "$(zellij --version)" = "zellij $VERSION"
+
+          apt-get remove -y zellij-no-web
+          if command -v zellij; then echo "zellij still on PATH after removal"; exit 1; fi
+
+  publish:
+    name: Publish release
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v8
+        with:
+          name: debs
+          path: debs
+
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd debs
+          sha256sum *.deb > SHA256SUMS
+          cat SHA256SUMS
+
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Zellij ${VERSION} built from the upstream source tag [v${VERSION}](https://github.com/${UPSTREAM_REPO}/releases/tag/v${VERSION}).
+
+          | Package | What it is |
+          |---|---|
+          | \`zellij\` | Full build, including the web server |
+          | \`zellij-no-web\` | The same build without the web server |
+
+          Install from the APT repository (see the project page for setup), or download a file below and run \`sudo apt install ./<file>.deb\`.
+
+          Upstream changes: https://github.com/${UPSTREAM_REPO}/blob/main/CHANGELOG.md
+          EOF
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" *.deb SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" *.deb SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "Zellij ${VERSION} (${TAG#v})" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
+  pages:
+    name: Update APT repository
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    secrets: inherit

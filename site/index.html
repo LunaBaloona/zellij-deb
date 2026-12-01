@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zellij for Debian and Ubuntu</title>
+<meta name="description" content="APT repository with Zellij packages for Debian and Ubuntu, built from upstream source.">
+<style>
+  :root {
+    --bg: #fbfaf8; --fg: #1d1b19; --muted: #6b665f; --line: #e4e0d9;
+    --card: #ffffff; --code-bg: #f3f1ed; --accent: #2f6f4f; --accent-fg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161514; --fg: #ece9e4; --muted: #a29d95; --line: #2e2c29;
+      --card: #1d1c1a; --code-bg: #24221f; --accent: #6fbf94; --accent-fg: #10140f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 80px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.15rem; margin: 44px 0 12px; }
+  p { margin: 0 0 14px; }
+  .lede { color: var(--muted); font-size: 1.08rem; margin-bottom: 20px; }
+  .badge {
+    display: inline-block; font-size: 0.85rem; padding: 2px 10px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted); margin-right: 6px;
+  }
+  .badge b { color: var(--fg); font-weight: 600; }
+  a { color: var(--accent); }
+  code { font: 0.92em/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  p code, li code, td code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  .block { position: relative; margin: 0 0 16px; }
+  pre {
+    margin: 0; padding: 16px 18px; padding-right: 76px; overflow-x: auto;
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+  }
+  .copy {
+    position: absolute; top: 10px; right: 10px; font: inherit; font-size: 0.8rem;
+    padding: 3px 10px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); color: var(--fg);
+  }
+  .copy:hover { border-color: var(--accent); }
+  .copy.done { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
+  td:last-child, th:last-child { white-space: nowrap; }
+  .fpr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; word-spacing: 0.15em; }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Zellij for Debian and Ubuntu</h1>
+  <p class="lede">An APT repository with <a href="https://zellij.dev">Zellij</a>, the terminal workspace,
+    built from the upstream source for Debian, Ubuntu and their derivatives.</p>
+  <p>
+    <span class="badge">Latest <b>@LATEST_VERSION@</b></span>
+    <span class="badge"><b>amd64</b> · <b>arm64</b></span>
+  </p>
+
+  <h2>Install</h2>
+  <p>Add the signing key and the repository, then install:</p>
+  <div class="block"><pre><code>sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL @BASE_URL@/zellij-deb.gpg | sudo tee /etc/apt/keyrings/zellij-deb.gpg &gt;/dev/null
+curl -fsSL @BASE_URL@/zellij-deb.sources | sudo tee /etc/apt/sources.list.d/zellij-deb.sources &gt;/dev/null
+sudo apt update
+sudo apt install zellij</code></pre></div>
+  <p>On releases older than Debian 12 or Ubuntu 22.04, which don't read <code>.sources</code> files, add the repository as a one-line entry instead:</p>
+  <div class="block"><pre><code>echo "deb [signed-by=/etc/apt/keyrings/zellij-deb.gpg] @BASE_URL@ stable main" | sudo tee /etc/apt/sources.list.d/zellij-deb.list</code></pre></div>
+  <p>Upgrades then arrive with the rest of your system through <code>sudo apt upgrade</code>.</p>
+
+  <h2>Packages</h2>
+  <table>
+    <thead><tr><th>Package</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td><code>zellij</code></td><td>The full build, including the web server for attaching to sessions from a browser.</td></tr>
+      <tr><td><code>zellij-no-web</code></td><td>The same build without the web server. It replaces <code>zellij</code>; install one or the other.</td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:14px">Both include shell completions (bash, zsh, fish), a man page and the desktop launcher for
+    <code>zellij terminal</code>. The desktop libraries that window needs are only <em>recommended</em>,
+    so on a headless server you can leave them out:</p>
+  <div class="block"><pre><code>sudo apt install --no-install-recommends zellij</code></pre></div>
+
+  <h2>Signing key</h2>
+  <p>The repository is signed with this key. Check the fingerprint after downloading it:</p>
+  <p class="fpr">@KEY_FINGERPRINT@</p>
+  <div class="block"><pre><code>gpg --show-keys /etc/apt/keyrings/zellij-deb.gpg</code></pre></div>
+  <p>The key is also available <a href="zellij-deb.asc">ASCII-armoured</a>.</p>
+
+  <h2>Manual download</h2>
+  <p>Every package is also attached to the project's GitHub releases. The versions currently in the repository are:</p>
+  <table>
+    <thead><tr><th>File</th><th>Size</th></tr></thead>
+    <tbody>
+@PACKAGE_ROWS@
+    </tbody>
+  </table>
+  <p style="margin-top:14px">Install a downloaded file with <code>sudo apt install ./zellij_*.deb</code>.</p>
+
+  <h2>Uninstall</h2>
+  <div class="block"><pre><code>sudo apt remove zellij
+sudo rm -f /etc/apt/sources.list.d/zellij-deb.sources /etc/apt/sources.list.d/zellij-deb.list /etc/apt/keyrings/zellij-deb.gpg
+sudo apt update</code></pre></div>
+
+  <footer>
+    Built from the unmodified upstream source of <a href="https://github.com/zellij-org/zellij">zellij-org/zellij</a>
+    (MIT licence). This is an independent packaging project, not an official Zellij release.
+    Packaging source: <a href="https://github.com/LunaBaloona/zellij-deb">LunaBaloona/zellij-deb</a>.
+  </footer>
+</main>
+<script>
+  document.querySelectorAll(".block").forEach(function (block) {
+    var button = document.createElement("button");
+    button.className = "copy";
+    button.type = "button";
+    button.textContent = "Copy";
+    button.addEventListener("click", function () {
+      navigator.clipboard.writeText(block.querySelector("code").innerText).then(function () {
+        button.textContent = "Copied";
+        button.classList.add("done");
+        setTimeout(function () { button.textContent = "Copy"; button.classList.remove("done"); }, 1600);
+      });
+    });
+    block.appendChild(button);
+  });
+</script>
+</body>
+</html>

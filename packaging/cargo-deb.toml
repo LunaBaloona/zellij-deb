@@ -1,0 +1,56 @@
+
+# ---------------------------------------------------------------------------
+# Debian packaging metadata for cargo-deb.
+#
+# scripts/prepare-manifest.sh removes upstream's own [package.metadata.deb]
+# tables from Zellij's Cargo.toml and appends this file in their place.
+# Asset source paths are relative to the root of the Zellij source tree.
+# ---------------------------------------------------------------------------
+
+[package.metadata.deb]
+name = "zellij"
+maintainer = "LunaBaloona <omeganetie+github@gmail.com>"
+copyright = "2020, Zellij contributors"
+license-file = ["LICENSE.md", "4"]
+section = "utils"
+priority = "optional"
+extended-description = """\
+Zellij is a terminal workspace with batteries included: a terminal \
+multiplexer with layouts, floating and stacked panes, session management \
+and resurrection, a WebAssembly plugin system and a built-in desktop \
+terminal window (`zellij terminal`).
+.
+This build includes the web server, which lets you attach to sessions \
+from a browser. Install zellij-no-web for a build without it."""
+depends = "libc6 (>= 2.17)"
+# Loaded at runtime by the desktop terminal window (`zellij terminal`) only.
+# Headless machines can skip them with --no-install-recommends.
+recommends = "libegl1, libfontconfig1, libwayland-client0, libwayland-egl1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxrender1"
+conflicts = "zellij-no-web"
+assets = [
+    ["target/release/zellij", "usr/bin/", "755"],
+    ["assets/dev.zellij.Zellij.desktop", "usr/share/applications/", "644"],
+    ["assets/dev.zellij.Zellij.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["zellij-utils/assets/icons/logo128.png", "usr/share/icons/hicolor/128x128/apps/dev.zellij.Zellij.png", "644"],
+    ["zellij-utils/assets/icons/logo256.png", "usr/share/icons/hicolor/256x256/apps/dev.zellij.Zellij.png", "644"],
+    ["zellij-utils/assets/icons/logo512.png", "usr/share/icons/hicolor/512x512/apps/dev.zellij.Zellij.png", "644"],
+    ["debian-extra/completions/zellij.bash", "usr/share/bash-completion/completions/zellij", "644"],
+    ["debian-extra/completions/_zellij", "usr/share/zsh/vendor-completions/_zellij", "644"],
+    ["debian-extra/completions/zellij.fish", "usr/share/fish/vendor_completions.d/zellij.fish", "644"],
+    ["debian-extra/man/zellij.1.gz", "usr/share/man/man1/zellij.1.gz", "644"],
+]
+
+[package.metadata.deb.variants.no-web]
+name = "zellij-no-web"
+extended-description = """\
+Zellij is a terminal workspace with batteries included: a terminal \
+multiplexer with layouts, floating and stacked panes, session management \
+and resurrection, a WebAssembly plugin system and a built-in desktop \
+terminal window (`zellij terminal`).
+.
+This build leaves out the web server (attaching to sessions from a \
+browser). Install zellij for the full build."""
+# @DEB_VERSION@ is filled in by scripts/package.sh.
+provides = "zellij (= @DEB_VERSION@)"
+conflicts = "zellij"
+replaces = "zellij"

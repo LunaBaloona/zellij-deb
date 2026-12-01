@@ -1,0 +1,13 @@
+# Local build inputs and outputs
+/upstream/
+/bins/
+/out/
+/dist/
+/debs/
+/_site/
+
+# Never commit signing keys
+*.asc
+*.gpg
+*.rev
+*.key

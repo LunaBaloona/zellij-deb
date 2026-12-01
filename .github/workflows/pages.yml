@@ -1,0 +1,110 @@
+name: APT repository
+
+# Rebuilds the signed APT repository from the .deb files attached to the
+# most recent GitHub releases and deploys it to GitHub Pages.
+#
+# Called by the release workflow after each release; can also be run by hand
+# (for example after rotating the signing key or editing the landing page).
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # How many of the newest releases to keep in the APT repository. Older
+  # packages stay downloadable from their GitHub release.
+  KEEP_RELEASES: "5"
+
+jobs:
+  build:
+    name: Build repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out packaging
+        uses: actions/checkout@v7
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils xz-utils
+
+      - name: Download packages from recent releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p debs
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+                   --limit "$KEEP_RELEASES" --json tagName --jq '.[].tagName')
+          if [ -z "$tags" ]; then
+            echo "::error::No releases found; run the release workflow first."; exit 1
+          fi
+          for tag in $tags; do
+            echo "Fetching $tag"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "debs/$tag" --pattern '*.deb' --pattern SHA256SUMS
+            (cd "debs/$tag" && sha256sum -c SHA256SUMS)
+            mv "debs/$tag"/*.deb debs/
+            rm -rf "debs/$tag"
+          done
+          ls -l debs
+
+      - name: Import signing key
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::error::The APT_SIGNING_KEY secret is not set."; exit 1
+          fi
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          gpg --list-secret-keys
+
+      - name: Build repository
+        run: scripts/build-apt-repo.sh debs _site "${{ steps.pages.outputs.base_url }}"
+
+      - name: Test the repository with apt
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/_site:/repo:ro" debian:bookworm bash -euxc '
+            install -d -m 0755 /etc/apt/keyrings
+            cp /repo/zellij-deb.gpg /etc/apt/keyrings/zellij-deb.gpg
+            sed "s|^URIs: .*|URIs: file:///repo|" /repo/zellij-deb.sources > /etc/apt/sources.list.d/zellij-deb.sources
+            apt-get update
+            apt-cache policy zellij zellij-no-web
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends zellij
+            zellij --version
+          '
+
+      - name: Remove signing key from the runner
+        if: always()
+        run: rm -rf ~/.gnupg
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
