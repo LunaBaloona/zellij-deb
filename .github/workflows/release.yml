@@ -138,7 +138,7 @@ jobs:
         run: cargo install --locked "cargo-zigbuild@${CARGO_ZIGBUILD_VERSION}"
 
       - name: Build
-        run: scripts/build-binary.sh upstream "${{ matrix.target }}" "${{ matrix.variant }}" out
+        run: bash scripts/build-binary.sh upstream "${{ matrix.target }}" "${{ matrix.variant }}" out
 
       - name: Upload binary
         uses: actions/upload-artifact@v7
@@ -178,7 +178,7 @@ jobs:
           cargo install --locked "cargo-deb@${CARGO_DEB_VERSION}"
 
       - name: Build packages
-        run: scripts/package.sh upstream bins dist "${{ needs.check.outputs.revision }}"
+        run: bash scripts/package.sh upstream bins dist "${{ needs.check.outputs.revision }}"
 
       - name: Upload packages
         uses: actions/upload-artifact@v7

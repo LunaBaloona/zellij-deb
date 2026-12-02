@@ -30,10 +30,11 @@ suite=stable
 component=main
 archs=(amd64 arm64)
 
-key=${SIGNING_KEY:-$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr:/ { print $10; exit }')}
+key=${SIGNING_KEY:-$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr:/ && !done { print $10; done = 1 }')}
 [[ -n "$key" ]] || { echo "error: no secret key in the GnuPG keyring" >&2; exit 1; }
 echo "Signing with key $key"
 
+debs_dir=$(cd "$debs_dir" && pwd)
 shopt -s nullglob
 debs=("$debs_dir"/*.deb)
 (( ${#debs[@]} > 0 )) || { echo "error: no .deb files in $debs_dir" >&2; exit 1; }
@@ -91,7 +92,7 @@ EOF
 
 # --- Landing page ----------------------------------------------------------
 latest=$(for deb in pool/*/*/*/*.deb; do dpkg-deb -f "$deb" Version; done | sort -V | tail -1)
-fingerprint=$(gpg --batch --with-colons --fingerprint "$key" | awk -F: '/^fpr:/ { print $10; exit }')
+fingerprint=$(gpg --batch --with-colons --fingerprint "$key" | awk -F: '/^fpr:/ && !done { print $10; done = 1 }')
 pretty_fpr=$(sed -E 's/(.{4})/\1 /g; s/ $//' <<<"$fingerprint")
 
 package_rows=""

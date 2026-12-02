@@ -73,7 +73,7 @@ jobs:
           gpg --list-secret-keys
 
       - name: Build repository
-        run: scripts/build-apt-repo.sh debs _site "${{ steps.pages.outputs.base_url }}"
+        run: bash scripts/build-apt-repo.sh debs _site "${{ steps.pages.outputs.base_url }}"
 
       - name: Test the repository with apt
         run: |
