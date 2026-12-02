@@ -32,6 +32,7 @@ see the [README](README.md).
 | Build a specific upstream version | Run *Build and release* with `version` set, e.g. `0.46.1` |
 | Re-release after a packaging fix | Run *Build and release* with `revision` set to the next number |
 | Rebuild an existing release | Run *Build and release* with `force` ticked |
+| Retry tests/release without recompiling | Run *Build and release* with `reuse_run_id` set to the earlier run's ID (the number in its URL, `/actions/runs/<id>`) |
 | Refresh the repository / landing page only | Run *APT repository* |
 | Change how many releases the APT repository keeps | Edit `KEEP_RELEASES` in `pages.yml` |
 | Update pinned build tools | Edit the `env:` block at the top of `release.yml` |
