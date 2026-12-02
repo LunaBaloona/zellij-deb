@@ -23,6 +23,9 @@ env:
   # How many of the newest releases to keep in the APT repository. Older
   # packages stay downloadable from their GitHub release.
   KEEP_RELEASES: "5"
+  # Fingerprint of the repository signing key (public). The APT_SIGNING_KEY
+  # secret must hold the matching ASCII-armoured private key.
+  SIGNING_KEY: "A927EE2C619958BDB2C1B4736524CD785EAEF548"
 
 jobs:
   build:
@@ -69,7 +72,17 @@ jobs:
           if [ -z "$APT_SIGNING_KEY" ]; then
             echo "::error::The APT_SIGNING_KEY secret is not set."; exit 1
           fi
+          case "$APT_SIGNING_KEY" in
+            *"BEGIN PGP PRIVATE KEY BLOCK"*) ;;
+            *"BEGIN PGP PUBLIC KEY BLOCK"*)
+              echo "::error::APT_SIGNING_KEY holds the PUBLIC key. Replace it with the private key (zellij-deb-private.asc)."; exit 1 ;;
+            *)
+              echo "::error::APT_SIGNING_KEY is not an ASCII-armoured private key (expected -----BEGIN PGP PRIVATE KEY BLOCK-----)."; exit 1 ;;
+          esac
           printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          if ! gpg --batch --list-secret-keys "$SIGNING_KEY" >/dev/null 2>&1; then
+            echo "::error::APT_SIGNING_KEY imported, but the private key $SIGNING_KEY is not in it. Check the secret is complete and is the right key."; exit 1
+          fi
           gpg --list-secret-keys
 
       - name: Build repository
