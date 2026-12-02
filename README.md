@@ -64,58 +64,9 @@ Versions follow upstream with a Debian revision: upstream `0.46.1` becomes
 `0.46.1-1`. Bumping the revision re-releases the same upstream version (for a
 packaging fix).
 
-## Repository layout
+## Contributing and maintenance
 
-| Path | Purpose |
-|---|---|
-| `packaging/cargo-deb.toml` | Package metadata: names, dependencies, files to install, the `no-web` variant |
-| `scripts/build-binary.sh` | Builds one binary from the upstream source |
-| `scripts/prepare-manifest.sh` | Swaps upstream's cargo-deb metadata for ours |
-| `scripts/package.sh` | Generates completions and the man page, runs `cargo deb` for every build |
-| `scripts/build-apt-repo.sh` | Builds and signs the APT repository and landing page |
-| `site/index.html` | Landing page template for GitHub Pages |
-| `.github/workflows/` | `release.yml` (build, test, release) and `pages.yml` (APT repository) |
-
-## Maintenance
-
-### One-time setup
-
-1. **Signing key secret:** *Settings → Secrets and variables → Actions → New repository secret*,
-   name `APT_SIGNING_KEY`, value: the full contents of the ASCII-armoured private key
-   (`-----BEGIN PGP PRIVATE KEY BLOCK-----` … `-----END PGP PRIVATE KEY BLOCK-----`).
-2. **Pages:** *Settings → Pages → Build and deployment → Source:* **GitHub Actions**.
-3. **First release:** *Actions → Build and release → Run workflow* (leave the fields empty
-   for the latest upstream version).
-
-### Common tasks
-
-| Task | How |
-|---|---|
-| Build a specific upstream version | Run *Build and release* with `version` set, e.g. `0.46.1` |
-| Re-release after a packaging fix | Run *Build and release* with `revision` set to the next number |
-| Rebuild an existing release | Run *Build and release* with `force` ticked |
-| Refresh the repository / landing page only | Run *APT repository* |
-| Update pinned build tools | Edit the `env:` block at the top of `release.yml` |
-
-### Rotating the signing key
-
-Generate a new key, replace the `APT_SIGNING_KEY` secret, run *APT repository*,
-and update the fingerprint here and in announcements. Users have to download
-the new `zellij-deb.gpg` once. Keep the old key's revocation certificate in
-case it is ever compromised.
-
-### Testing the packaging locally
-
-You need Rust and `cargo-deb` (`cargo install --locked cargo-deb`). The binaries
-can come from a CI run (the `bin-*` artifacts) or, for a quick check of the
-packaging alone, from upstream's `zellij-*-unknown-linux-gnu.tar.gz` release
-assets, laid out as `bins/bin-<full|no-web>-<target>/zellij`:
-
-```sh
-git clone --depth 1 --branch v0.46.1 https://github.com/zellij-org/zellij.git upstream
-scripts/package.sh upstream bins dist 1      # needs help2man, or set ZELLIJ_DEB_SKIP_MAN=1
-dpkg-deb -I dist/zellij_0.46.1-1_amd64.deb
-```
+Build details, release tasks and signing-key notes are in [MAINTAINING.md](MAINTAINING.md).
 
 ## Licence
 
