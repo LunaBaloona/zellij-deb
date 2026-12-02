@@ -23,6 +23,10 @@ on:
         description: "Rebuild and overwrite the release if it already exists"
         type: boolean
         default: false
+      reuse_run_id:
+        description: "Skip the build and test/release the packages from this earlier run ID instead"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -91,7 +95,7 @@ jobs:
   build:
     name: Build ${{ matrix.variant }} ${{ matrix.target }}
     needs: check
-    if: needs.check.outputs.build == 'true'
+    if: needs.check.outputs.build == 'true' && inputs.reuse_run_id == ''
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
@@ -187,8 +191,14 @@ jobs:
   test:
     name: Test on ${{ matrix.image }} (${{ matrix.arch }})
     needs: [check, package]
+    if: >-
+      ${{ !cancelled() && needs.check.outputs.build == 'true' &&
+      (needs.package.result == 'success' || (inputs.reuse_run_id != '' && needs.package.result == 'skipped')) }}
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -206,40 +216,73 @@ jobs:
         with:
           name: debs
           path: debs
+          run-id: ${{ inputs.reuse_run_id || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Install and run zellij, then switch to zellij-no-web
         env:
           DEBIAN_FRONTEND: noninteractive
           VERSION: ${{ needs.check.outputs.version }}
           ARCH: ${{ matrix.arch }}
+          IMAGE: ${{ matrix.image }}
         run: |
-          set -eux
-          apt-get update
-          apt-get install -y --no-install-recommends ./debs/zellij_*_"$ARCH".deb
-          test "$(zellij --version)" = "zellij $VERSION"
-          zellij setup --check
-          test -f /usr/share/bash-completion/completions/zellij
-          test -f /usr/share/man/man1/zellij.1.gz
+          set -eu
+          # Report each failure as an annotation, so the reason shows on the
+          # run summary page (and through the public API) without opening logs.
+          fail() {
+            msg=$(printf '%s' "$*" | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=Install test on $IMAGE ($ARCH)::$msg"
+            exit 1
+          }
+          run() {
+            out=$("$@" 2>&1) || fail "'$*' failed: $(printf '%s' "$out" | tail -n 8)"
+          }
 
-          apt-get install -y --no-install-recommends ./debs/zellij-no-web_*_"$ARCH".deb
-          test "$(dpkg-query -W -f='${db:Status-Status}' zellij 2>/dev/null || echo absent)" != installed
-          test "$(zellij --version)" = "zellij $VERSION"
+          # Docker base images tell dpkg to skip man pages and docs; remove
+          # that so the install looks like it does on a normal system.
+          rm -f /etc/dpkg/dpkg.cfg.d/excludes /etc/dpkg/dpkg.cfg.d/docker*
 
-          apt-get remove -y zellij-no-web
-          if command -v zellij; then echo "zellij still on PATH after removal"; exit 1; fi
+          run apt-get update
+          run apt-get install -y --no-install-recommends ./debs/zellij_*_"$ARCH".deb
+          got=$(zellij --version 2>&1) || fail "zellij --version failed: $got"
+          [ "$got" = "zellij $VERSION" ] || fail "zellij --version printed '$got', expected 'zellij $VERSION'"
+          run zellij setup --check
+          for f in /usr/bin/zellij \
+                   /usr/share/bash-completion/completions/zellij \
+                   /usr/share/zsh/vendor-completions/_zellij \
+                   /usr/share/fish/vendor_completions.d/zellij.fish \
+                   /usr/share/man/man1/zellij.1.gz \
+                   /usr/share/applications/dev.zellij.Zellij.desktop \
+                   /usr/share/doc/zellij/copyright; do
+            [ -f "$f" ] || fail "$f is missing after installing zellij"
+          done
+
+          run apt-get install -y --no-install-recommends ./debs/zellij-no-web_*_"$ARCH".deb
+          status=$(dpkg-query -W -f='${db:Status-Status}' zellij 2>/dev/null || echo absent)
+          [ "$status" != installed ] || fail "zellij is still installed after installing zellij-no-web"
+          got=$(zellij --version 2>&1) || fail "zellij-no-web: zellij --version failed: $got"
+          [ "$got" = "zellij $VERSION" ] || fail "zellij-no-web: zellij --version printed '$got'"
+
+          run apt-get remove -y zellij-no-web
+          if command -v zellij >/dev/null; then fail "zellij is still on PATH after removing zellij-no-web"; fi
+          echo "All install checks passed on $IMAGE ($ARCH)."
 
   publish:
     name: Publish release
     needs: [check, test]
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Download packages
         uses: actions/download-artifact@v8
         with:
           name: debs
           path: debs
+          run-id: ${{ inputs.reuse_run_id || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Create or update the GitHub release
         env:
@@ -303,6 +346,7 @@ jobs:
   pages:
     name: Update APT repository
     needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     permissions:
       contents: read
       pages: write
