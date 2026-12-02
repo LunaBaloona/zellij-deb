@@ -19,6 +19,14 @@
 #
 # Needs: apt-ftparchive (apt-utils), gpg, gzip, xz, dpkg-deb.
 set -euo pipefail
+# On failure, report the line and command (as a GitHub annotation when in CI).
+trap 'rc=$?; msg="build-apt-repo.sh line $LINENO: \`$BASH_COMMAND\` exited with $rc"; if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=APT repository build::$msg"; else echo "error: $msg" >&2; fi' ERR
+
+die() {
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::error title=APT repository build::$*"; fi
+    echo "error: $*" >&2
+    exit 1
+}
 
 debs_dir=${1:?usage: build-apt-repo.sh <debs-dir> <out-dir> <base-url>}
 out_dir=${2:?missing output directory}
@@ -31,13 +39,13 @@ component=main
 archs=(amd64 arm64)
 
 key=${SIGNING_KEY:-$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr:/ && !done { print $10; done = 1 }')}
-[[ -n "$key" ]] || { echo "error: no secret key in the GnuPG keyring" >&2; exit 1; }
+[[ -n "$key" ]] || die "no secret key in the GnuPG keyring"
 echo "Signing with key $key"
 
 debs_dir=$(cd "$debs_dir" && pwd)
 shopt -s nullglob
 debs=("$debs_dir"/*.deb)
-(( ${#debs[@]} > 0 )) || { echo "error: no .deb files in $debs_dir" >&2; exit 1; }
+(( ${#debs[@]} > 0 )) || die "no .deb files in $debs_dir"
 
 rm -rf "$out_dir"
 mkdir -p "$out_dir"
