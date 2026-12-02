@@ -272,6 +272,34 @@ jobs:
               --target "$GITHUB_SHA" --title "Zellij ${VERSION} (${TAG#v})" --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
+  keepalive:
+    # GitHub disables scheduled workflows in public repositories after 60 days
+    # without a commit. When the repository has been quiet for 50 days, push
+    # an empty commit so the daily schedule keeps running.
+    name: Keep schedule active
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out packaging
+        uses: actions/checkout@v7
+
+      - name: Push an empty commit after 50 quiet days
+        run: |
+          set -euo pipefail
+          last=$(git log -1 --format=%ct)
+          age_days=$(( ( $(date +%s) - last ) / 86400 ))
+          echo "Last commit was ${age_days} days ago."
+          if [ "$age_days" -lt 50 ]; then
+            echo "Nothing to do."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "Keep scheduled workflows active"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
   pages:
     name: Update APT repository
     needs: publish

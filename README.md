@@ -56,6 +56,9 @@ upstream release ──► build (4 jobs) ──► package ──► test ─�
 2. **`pages.yml`** rebuilds the APT repository from the newest
    releases (`KEEP_RELEASES`, default 5), signs it, tests it with
    `apt-get install` in a container, and deploys it to GitHub Pages.
+3. A **keep-alive** job in `release.yml` pushes an empty commit when the
+   repository has had no commits for 50 days, because GitHub disables
+   scheduled workflows in public repositories after 60 quiet days.
 
 Versions follow upstream with a Debian revision: upstream `0.46.1` becomes
 `0.46.1-1`. Bumping the revision re-releases the same upstream version (for a
